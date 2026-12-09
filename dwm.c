@@ -56,6 +56,9 @@
 #define HEIGHT(X)               ((X)->h + 2 * (X)->bw)
 #define TAGMASK                 ((1 << LENGTH(tags)) - 1)
 #define TEXTW(X)                (drw_fontset_getwidth(drw, (X)) + lrpad)
+#define SYSTEM_TRAY_REQUEST_DOCK 0
+#define XEMBED_EMBEDDED_NOTIFY  0
+#define XEMBED_MAPPED           (1 << 0)
 
 /* enums */
 enum { CurNormal, CurResize, CurMove, CurLast }; /* cursor */
@@ -65,6 +68,8 @@ enum { NetSupported, NetWMName, NetWMState, NetWMCheck,
        NetWMWindowTypeDialog, NetClientList, NetLast }; /* EWMH atoms */
 enum { WMProtocols, WMDelete, WMState, WMTakeFocus, WMLast }; /* default atoms */
 enum { QubesVMName, QubesLabel, QubesLast }; /* Qubes OS atoms */
+enum { TraySelection, TrayOpcode, TrayOrientation, Manager, Xembed,
+       XembedInfo, TrayLast }; /* system tray atoms */
 enum { ClkTagBar, ClkLtSymbol, ClkStatusText, ClkWinTitle,
        ClkClientWin, ClkRootWin, ClkLast }; /* clicks */
 
@@ -136,6 +141,13 @@ struct Monitor {
 	const Layout *lt[2];
 };
 
+typedef struct TrayIcon TrayIcon;
+struct TrayIcon {
+	Window win;
+	int mapped;
+	TrayIcon *next;
+};
+
 typedef struct {
 	const char *qube;
 	const char *class;
@@ -166,6 +178,7 @@ static Monitor *createmon(void);
 static void destroynotify(XEvent *e);
 static void detach(Client *c);
 static void detachstack(Client *c);
+static void docktrayicon(Window w);
 static Monitor *dirtomon(int dir);
 static void drawbar(Monitor *m);
 static void drawbars(void);
@@ -184,6 +197,7 @@ static void grabkeys(void);
 static void incnmaster(const Arg *arg);
 static void keypress(XEvent *e);
 static void killclient(const Arg *arg);
+static void layouttray(void);
 static void manage(Window w, XWindowAttributes *wa);
 static void mappingnotify(XEvent *e);
 static void maprequest(XEvent *e);
@@ -195,6 +209,8 @@ static void pop(Client *c);
 static void propertynotify(XEvent *e);
 static void quit(const Arg *arg);
 static Monitor *recttomon(int x, int y, int w, int h);
+static void removetrayicon(TrayIcon *i);
+static void reparentnotify(XEvent *e);
 static void resize(Client *c, int x, int y, int w, int h, int interact);
 static void resizeclient(Client *c, int x, int y, int w, int h);
 static void resizemouse(const Arg *arg);
@@ -210,6 +226,7 @@ static void setfullscreen(Client *c, int fullscreen);
 static void setlayout(const Arg *arg);
 static void setmfact(const Arg *arg);
 static void setup(void);
+static void setuptray(void);
 static void seturgent(Client *c, int urg);
 static void showhide(Client *c);
 static void spawn(const Arg *arg);
@@ -220,6 +237,8 @@ static void togglebar(const Arg *arg);
 static void togglefloating(const Arg *arg);
 static void toggletag(const Arg *arg);
 static void toggleview(const Arg *arg);
+static int trayiconmapped(Window w);
+static int traywidth(void);
 static void unfocus(Client *c, int setfocus);
 static void unmanage(Client *c, int destroyed);
 static void unmapnotify(XEvent *e);
@@ -233,11 +252,13 @@ static void updatestatus(void);
 static void updatequbes(Client *c);
 static void updatestripes(Client *c, int depth);
 static void updatetitle(Client *c);
+static void updatetray(void);
 static void updatewindowtype(Client *c);
 static void updatewmhints(Client *c);
 static void view(const Arg *arg);
 static Client *wintoclient(Window w);
 static Monitor *wintomon(Window w);
+static TrayIcon *wintotrayicon(Window w);
 static int xerror(Display *dpy, XErrorEvent *ee);
 static int xerrordummy(Display *dpy, XErrorEvent *ee);
 static int xerrorstart(Display *dpy, XErrorEvent *ee);
@@ -266,16 +287,18 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 	[MapRequest] = maprequest,
 	[MotionNotify] = motionnotify,
 	[PropertyNotify] = propertynotify,
+	[ReparentNotify] = reparentnotify,
 	[UnmapNotify] = unmapnotify
 };
-static Atom wmatom[WMLast], netatom[NetLast], qubesatom[QubesLast];
+static Atom wmatom[WMLast], netatom[NetLast], qubesatom[QubesLast], trayatom[TrayLast];
 static int running = 1;
 static Cur *cursor[CurLast];
 static Clr **scheme;
 static Display *dpy;
 static Drw *drw;
 static Monitor *mons, *selmon;
-static Window root, wmcheckwin;
+static Window root, wmcheckwin, traywin;
+static TrayIcon *trayicons;
 
 /* configuration, allows nested code to access above variables */
 #include "config.h"
@@ -454,7 +477,7 @@ buttonpress(XEvent *e)
 			arg.ui = 1 << i;
 		} else if (ev->x < x + (int)TEXTW(selmon->ltsymbol))
 			click = ClkLtSymbol;
-		else if (ev->x > selmon->ww - (int)TEXTW(stext) + lrpad - 2)
+		else if (ev->x > selmon->ww - (int)TEXTW(stext) + lrpad - 2 - traywidth())
 			click = ClkStatusText;
 		else
 			click = ClkWinTitle;
@@ -487,6 +510,7 @@ cleanup(void)
 	Arg a = {.ui = ~0};
 	Layout foo = { "", NULL };
 	Monitor *m;
+	TrayIcon *t;
 	size_t i;
 
 	view(&a);
@@ -495,6 +519,15 @@ cleanup(void)
 		while (m->stack)
 			unmanage(m->stack, 0);
 	XUngrabKey(dpy, AnyKey, AnyModifier, root);
+	/* hand the icons back, for the next system tray to dock */
+	while ((t = trayicons)) {
+		XUnmapWindow(dpy, t->win);
+		XReparentWindow(dpy, t->win, root, 0, 0);
+		trayicons = t->next;
+		free(t);
+	}
+	if (traywin)
+		XDestroyWindow(dpy, traywin);
 	while (mons)
 		cleanupmon(mons);
 	for (i = 0; i < CurLast; i++)
@@ -541,6 +574,12 @@ clientmessage(XEvent *e)
 	XClientMessageEvent *cme = &e->xclient;
 	Client *c = wintoclient(cme->window);
 
+	if (traywin && cme->window == traywin) {
+		if (cme->message_type == trayatom[TrayOpcode]
+		&& cme->data.l[1] == SYSTEM_TRAY_REQUEST_DOCK)
+			docktrayicon(cme->data.l[2]);
+		return;
+	}
 	if (!c)
 		return;
 	if (cme->message_type == netatom[NetWMState]) {
@@ -677,10 +716,13 @@ void
 destroynotify(XEvent *e)
 {
 	Client *c;
+	TrayIcon *i;
 	XDestroyWindowEvent *ev = &e->xdestroywindow;
 
 	if ((c = wintoclient(ev->window)))
 		unmanage(c, 1);
+	else if ((i = wintotrayicon(ev->window)))
+		removetrayicon(i);
 }
 
 void
@@ -722,23 +764,53 @@ dirtomon(int dir)
 }
 
 void
+docktrayicon(Window w)
+{
+	TrayIcon *i;
+	XWindowAttributes wa;
+	XEvent ev = { .xclient = {
+		.type = ClientMessage, .window = w, .message_type = trayatom[Xembed], .format = 32,
+		.data.l = { CurrentTime, XEMBED_EMBEDDED_NOTIFY, 0, traywin, 0 }
+	}};
+
+	if (!w || w == root || w == traywin || wintotrayicon(w) || wintoclient(w))
+		return;
+	/* select events first, so that a destruction cannot go unnoticed */
+	XSelectInput(dpy, w, StructureNotifyMask|PropertyChangeMask);
+	if (!XGetWindowAttributes(dpy, w, &wa))
+		return;
+	i = ecalloc(1, sizeof(TrayIcon));
+	i->win = w;
+	i->mapped = trayiconmapped(w);
+	i->next = trayicons;
+	trayicons = i;
+	XAddToSaveSet(dpy, w); /* survive us, to dock into the next system tray */
+	XReparentWindow(dpy, w, traywin, 0, 0);
+	XSendEvent(dpy, w, False, NoEventMask, &ev);
+	layouttray();
+}
+
+void
 drawbar(Monitor *m)
 {
-	int x, w, tw = 0;
+	int x, w, tw = 0, stw = 0;
 	int boxs = drw->fonts->h / 9;
 	int boxw = drw->fonts->h / 6 + 2;
 	unsigned int i, occ = 0, urg = 0;
 	Client *c;
 	char title[sizeof c->qube + sizeof c->name + 3];
 
+	if (m == selmon)
+		updatetray(); /* also when the bar is hidden, to hide the tray */
 	if (!m->showbar)
 		return;
 
 	/* draw status first so it can be overdrawn by tags later */
-	if (m == selmon) { /* status is only drawn on selected monitor */
+	if (m == selmon) { /* status and tray are only on selected monitor */
+		stw = traywidth();
 		drw_setscheme(drw, scheme[SchemeNorm]);
 		tw = TEXTW(stext) - lrpad + 2; /* 2px right padding */
-		drw_text(drw, m->ww - tw, 0, tw, bh, 0, stext, 0);
+		drw_text(drw, m->ww - tw - stw, 0, tw, bh, 0, stext, 0);
 	}
 
 	for (c = m->clients; c; c = c->next) {
@@ -761,7 +833,7 @@ drawbar(Monitor *m)
 	drw_setscheme(drw, scheme[SchemeNorm]);
 	x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
 
-	if ((w = m->ww - tw - x) > bh) {
+	if ((w = m->ww - tw - stw - x) > bh) {
 		if (m->sel) {
 			drw_setscheme(drw, clientscheme(m->sel, m == selmon ? SchemeSel : SchemeNorm));
 			snprintf(title, sizeof title, "[%s] %s",
@@ -1058,6 +1130,25 @@ killclient(const Arg *arg)
 	}
 }
 
+/* place the visible icons side by side at the left of the tray */
+void
+layouttray(void)
+{
+	TrayIcon *i;
+	int x = 0;
+
+	for (i = trayicons; i; i = i->next) {
+		if (!i->mapped) {
+			XUnmapWindow(dpy, i->win);
+			continue;
+		}
+		XMoveResizeWindow(dpy, i->win, x, 0, bh, bh);
+		XMapRaised(dpy, i->win);
+		x += bh;
+	}
+	drawbar(selmon);
+}
+
 void
 manage(Window w, XWindowAttributes *wa)
 {
@@ -1254,10 +1345,16 @@ void
 propertynotify(XEvent *e)
 {
 	Client *c;
+	TrayIcon *i;
 	Window trans;
 	XPropertyEvent *ev = &e->xproperty;
 
-	if ((ev->window == root) && (ev->atom == XA_WM_NAME))
+	if ((i = wintotrayicon(ev->window))) {
+		if (ev->atom == trayatom[XembedInfo]) {
+			i->mapped = trayiconmapped(i->win);
+			layouttray();
+		}
+	} else if ((ev->window == root) && (ev->atom == XA_WM_NAME))
 		updatestatus();
 	else if (ev->state == PropertyDelete)
 		return; /* ignore */
@@ -1305,6 +1402,27 @@ recttomon(int x, int y, int w, int h)
 			r = m;
 		}
 	return r;
+}
+
+void
+removetrayicon(TrayIcon *i)
+{
+	TrayIcon **ti;
+
+	for (ti = &trayicons; *ti != i; ti = &(*ti)->next);
+	*ti = i->next;
+	free(i);
+	layouttray();
+}
+
+void
+reparentnotify(XEvent *e)
+{
+	TrayIcon *i;
+	XReparentEvent *ev = &e->xreparent;
+
+	if ((i = wintotrayicon(ev->window)) && ev->parent != traywin)
+		removetrayicon(i); /* taken away by its application */
 }
 
 void
@@ -1636,6 +1754,8 @@ setup(void)
 	}
 	/* init bars */
 	updatebars();
+	if (showsystray)
+		setuptray();
 	updatestatus();
 	/* supporting window for NetWMCheck */
 	wmcheckwin = XCreateSimpleWindow(dpy, root, 0, 0, 1, 1, 0, 0, 0);
@@ -1658,6 +1778,45 @@ setup(void)
 	XSelectInput(dpy, root, wa.event_mask);
 	grabkeys();
 	focus(NULL);
+}
+
+/* become the system tray, see the System Tray Protocol Specification */
+void
+setuptray(void)
+{
+	char name[32];
+	long orientation = 0; /* _NET_SYSTEM_TRAY_ORIENTATION_HORZ */
+	XSetWindowAttributes wa = {
+		.override_redirect = True,
+		.background_pixel = scheme[SchemeNorm][ColBg].pixel
+	};
+	XEvent ev = { .xclient = { .type = ClientMessage, .window = root, .format = 32 } };
+
+	snprintf(name, sizeof name, "_NET_SYSTEM_TRAY_S%d", screen);
+	trayatom[TraySelection] = XInternAtom(dpy, name, False);
+	trayatom[TrayOpcode] = XInternAtom(dpy, "_NET_SYSTEM_TRAY_OPCODE", False);
+	trayatom[TrayOrientation] = XInternAtom(dpy, "_NET_SYSTEM_TRAY_ORIENTATION", False);
+	trayatom[Manager] = XInternAtom(dpy, "MANAGER", False);
+	trayatom[Xembed] = XInternAtom(dpy, "_XEMBED", False);
+	trayatom[XembedInfo] = XInternAtom(dpy, "_XEMBED_INFO", False);
+
+	traywin = XCreateWindow(dpy, root, 0, 0, 1, 1, 0, DefaultDepth(dpy, screen),
+		CopyFromParent, DefaultVisual(dpy, screen), CWOverrideRedirect|CWBackPixel, &wa);
+	XChangeProperty(dpy, traywin, trayatom[TrayOrientation], XA_CARDINAL, 32,
+		PropModeReplace, (unsigned char *)&orientation, 1);
+	XSetSelectionOwner(dpy, trayatom[TraySelection], traywin, CurrentTime);
+	if (XGetSelectionOwner(dpy, trayatom[TraySelection]) != traywin) {
+		fputs("dwm: cannot become the system tray\n", stderr);
+		XDestroyWindow(dpy, traywin);
+		traywin = None;
+		return;
+	}
+	/* tell the applications waiting for a system tray */
+	ev.xclient.message_type = trayatom[Manager];
+	ev.xclient.data.l[0] = CurrentTime;
+	ev.xclient.data.l[1] = trayatom[TraySelection];
+	ev.xclient.data.l[2] = traywin;
+	XSendEvent(dpy, root, False, StructureNotifyMask, &ev);
 }
 
 void
@@ -1801,6 +1960,35 @@ toggletag(const Arg *arg)
 		focus(NULL);
 		arrange(selmon);
 	}
+}
+
+int
+trayiconmapped(Window w)
+{
+	int di, mapped = 1; /* show icons that do not say */
+	unsigned long nitems, dl;
+	unsigned char *p = NULL;
+	Atom da;
+
+	if (XGetWindowProperty(dpy, w, trayatom[XembedInfo], 0L, 2L, False, trayatom[XembedInfo],
+		&da, &di, &nitems, &dl, &p) == Success && p) {
+		if (di == 32 && nitems == 2)
+			mapped = !!(((long *)p)[1] & XEMBED_MAPPED);
+		XFree(p);
+	}
+	return mapped;
+}
+
+int
+traywidth(void)
+{
+	TrayIcon *i;
+	int w = 0;
+
+	for (i = trayicons; i; i = i->next)
+		if (i->mapped)
+			w += bh;
+	return w;
 }
 
 void
@@ -2118,6 +2306,36 @@ updatetitle(Client *c)
 		strcpy(c->name, broken);
 }
 
+/* place the tray at the right end of the bar of the selected monitor */
+void
+updatetray(void)
+{
+	static int tx, ty, tw;
+	static Window tbar;
+	int x, y, w = selmon->showbar ? traywidth() : 0;
+	XWindowChanges wc;
+
+	if (!traywin)
+		return;
+	x = selmon->wx + selmon->ww - w;
+	y = selmon->by;
+	if (x == tx && y == ty && w == tw && selmon->barwin == tbar)
+		return; /* unchanged */
+	tx = x, ty = y, tw = w, tbar = selmon->barwin;
+	if (!w) {
+		XUnmapWindow(dpy, traywin);
+		return;
+	}
+	wc.x = x;
+	wc.y = y;
+	wc.width = w;
+	wc.height = bh;
+	wc.sibling = selmon->barwin;
+	wc.stack_mode = Above;
+	XConfigureWindow(dpy, traywin, CWX|CWY|CWWidth|CWHeight|CWSibling|CWStackMode, &wc);
+	XMapWindow(dpy, traywin);
+}
+
 void
 updatewindowtype(Client *c)
 {
@@ -2172,6 +2390,15 @@ wintoclient(Window w)
 			if (c->win == w)
 				return c;
 	return NULL;
+}
+
+TrayIcon *
+wintotrayicon(Window w)
+{
+	TrayIcon *i;
+
+	for (i = trayicons; i && i->win != w; i = i->next);
+	return i;
 }
 
 Monitor *
