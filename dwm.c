@@ -64,7 +64,7 @@ enum { NetSupported, NetWMName, NetWMState, NetWMCheck,
        NetWMFullscreen, NetActiveWindow, NetWMWindowType,
        NetWMWindowTypeDialog, NetClientList, NetLast }; /* EWMH atoms */
 enum { WMProtocols, WMDelete, WMState, WMTakeFocus, WMLast }; /* default atoms */
-enum { QubesVMName, QubesLast }; /* Qubes OS atoms */
+enum { QubesVMName, QubesLabel, QubesLast }; /* Qubes OS atoms */
 enum { ClkTagBar, ClkLtSymbol, ClkStatusText, ClkWinTitle,
        ClkClientWin, ClkRootWin, ClkLast }; /* clicks */
 
@@ -88,6 +88,8 @@ typedef struct Client Client;
 struct Client {
 	char name[256];
 	char qube[32]; /* name of the Qubes VM, empty for dom0 */
+	int label;     /* index into qubescolors, 0 for dom0 */
+	Pixmap stripes; /* border of the window when unfocused */
 	float mina, maxa;
 	int x, y, w, h;
 	int oldx, oldy, oldw, oldh;
@@ -154,6 +156,7 @@ static void buttonpress(XEvent *e);
 static void checkotherwm(void);
 static void cleanup(void);
 static void cleanupmon(Monitor *mon);
+static Clr *clientscheme(Client *c, int s);
 static void clientmessage(XEvent *e);
 static void configure(Client *c);
 static void configurenotify(XEvent *e);
@@ -199,6 +202,7 @@ static void run(void);
 static void scan(void);
 static int sendevent(Client *c, Atom proto);
 static void sendmon(Client *c, Monitor *m);
+static void setborder(Client *c, int focused);
 static void setclientstate(Client *c, long state);
 static void setfocus(Client *c);
 static void setfullscreen(Client *c, int fullscreen);
@@ -226,6 +230,7 @@ static void updatenumlockmask(void);
 static void updatesizehints(Client *c);
 static void updatestatus(void);
 static void updatequbes(Client *c);
+static void updatestripes(Client *c, int depth);
 static void updatetitle(Client *c);
 static void updatewindowtype(Client *c);
 static void updatewmhints(Client *c);
@@ -276,6 +281,8 @@ static Window root, wmcheckwin;
 
 /* compile-time check if all tags fit into an unsigned int bit array. */
 struct NumTags { char limitexceeded[LENGTH(tags) > 31 ? -1 : 1]; };
+
+static Clr *qubesscheme[LENGTH(qubescolors)][2];
 
 /* function implementations */
 void
@@ -493,6 +500,10 @@ cleanup(void)
 	for (i = 0; i < LENGTH(colors); i++)
 		drw_scm_free(drw, scheme[i], 3);
 	free(scheme);
+	for (i = 0; i < LENGTH(qubescolors); i++) {
+		drw_scm_free(drw, qubesscheme[i][SchemeNorm], 3);
+		drw_scm_free(drw, qubesscheme[i][SchemeSel], 3);
+	}
 	XDestroyWindow(dpy, wmcheckwin);
 	drw_free(drw);
 	XSync(dpy, False);
@@ -514,6 +525,12 @@ cleanupmon(Monitor *mon)
 	XUnmapWindow(dpy, mon->barwin);
 	XDestroyWindow(dpy, mon->barwin);
 	free(mon);
+}
+
+Clr *
+clientscheme(Client *c, int s)
+{
+	return qubesscheme[c->label][s];
 }
 
 void
@@ -744,7 +761,7 @@ drawbar(Monitor *m)
 
 	if ((w = m->ww - tw - x) > bh) {
 		if (m->sel) {
-			drw_setscheme(drw, scheme[m == selmon ? SchemeSel : SchemeNorm]);
+			drw_setscheme(drw, clientscheme(m->sel, m == selmon ? SchemeSel : SchemeNorm));
 			snprintf(title, sizeof title, "[%s] %s",
 				m->sel->qube[0] ? m->sel->qube : "dom0", m->sel->name);
 			drw_text(drw, x, 0, w, bh, lrpad / 2, title, 0);
@@ -811,7 +828,7 @@ focus(Client *c)
 		detachstack(c);
 		attachstack(c);
 		grabbuttons(c, 1);
-		XSetWindowBorder(dpy, c->win, scheme[SchemeSel][ColBorder].pixel);
+		setborder(c, 1);
 		setfocus(c);
 	} else {
 		XSetInputFocus(dpy, root, RevertToPointerRoot, CurrentTime);
@@ -1057,6 +1074,7 @@ manage(Window w, XWindowAttributes *wa)
 
 	updatetitle(c);
 	updatequbes(c);
+	updatestripes(c, wa->depth);
 	if (XGetTransientForHint(dpy, w, &trans) && (t = wintoclient(trans))) {
 		c->mon = t->mon;
 		c->tags = t->tags;
@@ -1075,7 +1093,7 @@ manage(Window w, XWindowAttributes *wa)
 
 	wc.border_width = c->bw;
 	XConfigureWindow(dpy, w, CWBorderWidth, &wc);
-	XSetWindowBorder(dpy, w, scheme[SchemeNorm][ColBorder].pixel);
+	setborder(c, 0);
 	configure(c); /* propagates border_width, if size doesn't change */
 	updatewindowtype(c);
 	updatesizehints(c);
@@ -1448,6 +1466,15 @@ sendmon(Client *c, Monitor *m)
 }
 
 void
+setborder(Client *c, int focused)
+{
+	if (focused || !c->stripes)
+		XSetWindowBorder(dpy, c->win, clientscheme(c, focused ? SchemeSel : SchemeNorm)[ColBorder].pixel);
+	else
+		XSetWindowBorderPixmap(dpy, c->win, c->stripes);
+}
+
+void
 setclientstate(Client *c, long state)
 {
 	long data[] = { state, None };
@@ -1592,6 +1619,7 @@ setup(void)
 	netatom[NetWMWindowTypeDialog] = XInternAtom(dpy, "_NET_WM_WINDOW_TYPE_DIALOG", False);
 	netatom[NetClientList] = XInternAtom(dpy, "_NET_CLIENT_LIST", False);
 	qubesatom[QubesVMName] = XInternAtom(dpy, "_QUBES_VMNAME", False);
+	qubesatom[QubesLabel] = XInternAtom(dpy, "_QUBES_LABEL", False);
 	/* init cursors */
 	cursor[CurNormal] = drw_cur_create(drw, XC_left_ptr);
 	cursor[CurResize] = drw_cur_create(drw, XC_sizing);
@@ -1600,6 +1628,10 @@ setup(void)
 	scheme = ecalloc(LENGTH(colors), sizeof(Clr *));
 	for (i = 0; i < LENGTH(colors); i++)
 		scheme[i] = drw_scm_create(drw, colors[i], 3);
+	for (i = 0; i < LENGTH(qubescolors); i++) {
+		qubesscheme[i][SchemeNorm] = drw_scm_create(drw, qubescolors[i][SchemeNorm], 3);
+		qubesscheme[i][SchemeSel] = drw_scm_create(drw, qubescolors[i][SchemeSel], 3);
+	}
 	/* init bars */
 	updatebars();
 	updatestatus();
@@ -1787,7 +1819,7 @@ unfocus(Client *c, int setfocus)
 	if (!c)
 		return;
 	grabbuttons(c, 0);
-	XSetWindowBorder(dpy, c->win, scheme[SchemeNorm][ColBorder].pixel);
+	setborder(c, 0);
 	if (setfocus) {
 		XSetInputFocus(dpy, root, RevertToPointerRoot, CurrentTime);
 		XDeleteProperty(dpy, root, netatom[NetActiveWindow]);
@@ -1814,6 +1846,8 @@ unmanage(Client *c, int destroyed)
 		XSetErrorHandler(xerror);
 		XUngrabServer(dpy);
 	}
+	if (c->stripes)
+		XFreePixmap(dpy, c->stripes);
 	free(c);
 	focus(NULL);
 	updateclientlist();
@@ -2037,7 +2071,40 @@ updatestatus(void)
 void
 updatequbes(Client *c)
 {
-	gettextprop(c->win, qubesatom[QubesVMName], c->qube, sizeof c->qube);
+	int di;
+	unsigned long nitems, dl;
+	unsigned char *p = NULL;
+	Atom da;
+
+	c->label = 0;
+	if (!gettextprop(c->win, qubesatom[QubesVMName], c->qube, sizeof c->qube))
+		return; /* dom0 window */
+	c->label = 1; /* red, for a missing or unknown label */
+	if (XGetWindowProperty(dpy, c->win, qubesatom[QubesLabel], 0L, 1L, False, XA_CARDINAL,
+		&da, &di, &nitems, &dl, &p) == Success && p) {
+		if (nitems > 0 && di == 8 && p[0] > 0 && p[0] < LENGTH(qubescolors))
+			c->label = p[0];
+		XFree(p);
+	}
+}
+
+/* diagonal stripes of the focused border color, which says what VM the
+ * window belongs to, on the unfocused one, which says it is not focused */
+void
+updatestripes(Client *c, int depth)
+{
+	int x, y;
+	GC gc;
+
+	/* a border pixmap must have the depth of its window */
+	c->stripes = XCreatePixmap(dpy, c->win, 8, 8, depth);
+	gc = XCreateGC(dpy, c->stripes, 0, NULL);
+	for (x = 0; x < 8; x++)
+		for (y = 0; y < 8; y++) {
+			XSetForeground(dpy, gc, clientscheme(c, (x + y) % 8 < 4 ? SchemeSel : SchemeNorm)[ColBorder].pixel);
+			XDrawPoint(dpy, c->stripes, gc, x, y);
+		}
+	XFreeGC(dpy, gc);
 }
 
 void

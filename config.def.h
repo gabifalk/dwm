@@ -17,6 +17,21 @@ static const char *colors[][3]      = {
 	[SchemeNorm] = { col_gray3, col_gray1, col_gray2 },
 	[SchemeSel]  = { col_gray4, col_cyan,  col_cyan  },
 };
+/* colors of windows, indexed by the label of their Qubes VM (_QUBES_LABEL);
+ * entry 0 is for dom0 windows, VM windows with an unknown label get entry 1.
+ * Unfocused windows get a border striped with both border colors. */
+static const char *qubescolors[][2][3] = {
+	/*      SchemeNorm: fg, bg, border          SchemeSel: fg, bg, border */
+	[0] = { { col_gray1, "#999999", col_gray1 }, { "#000000", "#ffffff", "#ffffff" } }, /* dom0 */
+	[1] = { { col_gray3, "#771111", col_gray1 }, { "#ffffff", "#cc0000", "#cc0000" } }, /* red */
+	[2] = { { col_gray3, "#8b4d11", col_gray1 }, { "#000000", "#f57900", "#f57900" } }, /* orange */
+	[3] = { { col_gray3, "#877b11", col_gray1 }, { "#000000", "#edd400", "#edd400" } }, /* yellow */
+	[4] = { { col_gray3, "#4a7a1c", col_gray1 }, { "#000000", "#73d216", "#73d216" } }, /* green */
+	[5] = { { col_gray3, "#3b3c3a", col_gray1 }, { "#ffffff", "#555753", "#555753" } }, /* gray */
+	[6] = { { col_gray3, "#2b4363", col_gray1 }, { "#ffffff", "#3465a4", "#3465a4" } }, /* blue */
+	[7] = { { col_gray3, "#4b394e", col_gray1 }, { "#ffffff", "#75507b", "#75507b" } }, /* purple */
+	[8] = { { col_gray3, "#2a2a2a", "#888888" }, { "#ffffff", "#000000", "#000000" } }, /* black */
+};
 
 /* tagging */
 static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" };
