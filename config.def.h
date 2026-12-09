@@ -80,6 +80,8 @@ static const char *dmenucmd[] = { "dwm-menu", "-m", dmenumon, "-fn", dmenufont, 
 /* copy dwm-tag-qube to ~/bin to set the qubes of the tags */
 static const char *termcmd[]  = { "dwm-term", NULL };
 static const char *qubescmd[] = { "dwm-qubes", NULL };
+/* from consolelocker */
+static const char *lockcmd[]  = { "consolelock", NULL };
 /* run once dwm is set up: the XDG autostart programs, which in Qubes OS start
  * the GUI daemons of the qubes and the Qubes widgets; { NULL } for none */
 static const char *autostartcmd[] = { "dex-autostart", "--autostart", "--environment", "dwm", NULL };
@@ -119,6 +121,7 @@ static const Key keys[] = {
 	TAGKEYS(                        XK_9,                      8)
 	TAGKEYS(                        XK_0,                      9)
 	{ MODKEY|ShiftMask,             XK_q,      quit,           {0} },
+	{ MODKEY|ControlMask|ShiftMask, XK_l,      spawn,          {.v = lockcmd } },
 };
 
 /* button definitions */
