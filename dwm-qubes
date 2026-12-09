@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-# dwm-qubes: a menu to handle qubes and devices, bound to Mod1-o in dwm in
+# dwm-qubes: a menu to handle qubes and devices, bound to Mod4-o in dwm in
 # Qubes OS.
 #
 # It offers what it can do in two levels, to search with dmenu:
