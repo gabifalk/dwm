@@ -46,3 +46,11 @@ Configuration
 -------------
 The configuration of dwm is done by creating a custom config.h
 and (re)compiling the source code.
+
+In Qubes OS, a terminal is mostly wanted in a qube rather than in dom0.
+dwm-term, installed with dwm and used as termcmd, opens the terminal in
+dom0 on the first tag, and on the others in the qube of the focused
+window, or in a qube chosen per tag in dwm-tag-qube.
+
+To change a script, copy it to ~/bin and edit it there: dwm runs commands
+from PATH, where ~/bin comes before the system directories in dom0.

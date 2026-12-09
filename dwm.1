@@ -63,8 +63,8 @@ click on a tag label adds/removes that tag to/from the focused window.
 .SS Keyboard commands
 .TP
 .B Mod1\-Shift\-Return
-Start
-.BR st(1).
+Start a terminal with dwm\-term: in dom0 on tag 1, on other tags in the qube
+of the focused window, or else in the qube of the tag, set in dwm\-tag\-qube.
 .TP
 .B Mod1\-p
 Spawn
@@ -171,8 +171,7 @@ the selected tags of the focused screen, as numbers from 1 separated by spaces.
 the name of the Qubes VM of the focused window, or dom0 for a dom0 window;
 unset if no window is focused.
 .SH SEE ALSO
-.BR dmenu (1),
-.BR st (1)
+.BR dmenu (1)
 .SH ISSUES
 Java applications which use the XToolkit/XAWT backend may draw grey windows
 only. The XToolkit/XAWT backend breaks ICCCM-compliance in recent JDK 1.5 and early

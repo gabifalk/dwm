@@ -1,0 +1,32 @@
+#!/bin/sh
+# dwm-term: start a terminal where it belongs, the termcmd of dwm in Qubes OS.
+#
+# dwm tells it the selected tags in DWM_TAGS and the qube of the focused
+# window in DWM_QUBE, see dwm(1).  Each tag may have a qube, set in
+# dwm-tag-qube: the first tag has dom0, other tags are for working in qubes:
+#
+#  - on a tag of dom0 the terminal is a dom0 one, whatever window is focused;
+#  - on other tags it opens in the qube of the focused window, or if no window
+#    of a qube is focused, in the qube of the tag.
+#
+# When several tags are selected, the lowest one counts.
+
+dom0term=xfce4-terminal
+
+# do not pass on what was true only when this was started
+tag=${DWM_TAGS%% *}
+qube=$DWM_QUBE
+unset DWM_TAGS DWM_QUBE
+
+tagqube=$(dwm-tag-qube "$tag")
+if [ "$tagqube" = dom0 ]; then
+	exec $dom0term
+fi
+if [ -z "$qube" ] || [ "$qube" = dom0 ]; then
+	qube=$tagqube
+fi
+if [ -z "$qube" ]; then
+	echo "dwm-term: no qube for tag $tag" >&2
+	exit 1
+fi
+exec qvm-run --service -- "$qube" qubes.StartApp+qubes-run-terminal

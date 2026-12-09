@@ -1,0 +1,14 @@
+#!/bin/sh
+# dwm-tag-qube: print the qube of a tag of dwm in Qubes OS, or nothing for a
+# tag without one: dwm-tag-qube TAG, with the tag as a number from 1, as in
+# DWM_TAGS.  dwm-term asks it where to open terminals.
+#
+# The first tag has dom0, the other tags are for working in qubes.  To set
+# the qubes of your tags, copy this script to ~/bin and edit it there.
+
+case $1 in
+1) echo dom0 ;;
+2) echo work ;;
+3) echo personal ;;
+4) echo untrusted ;;
+esac
