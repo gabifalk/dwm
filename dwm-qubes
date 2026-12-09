@@ -1,0 +1,184 @@
+#!/usr/bin/python3
+# dwm-qubes: a menu to handle qubes and devices, bound to Mod1-o in dwm in
+# Qubes OS.
+#
+# It offers what it can do in two levels, to search with dmenu:
+#
+#	FOCUSED QUBE: ACTION              if a window of a qube is focused
+#	QUBE...                           then choose an action for the qube
+#	DEVICE: attach to FOCUSED QUBE    if a window of a qube is focused
+#	DEVICE: attach to...              then choose among the running qubes
+#
+# the entries of the qube of the focused window first, then the other qubes,
+# regular qubes first, then templates and service qubes, as in dwm-menu, and
+# the devices to attach to a qube to choose last.  The actions of a qube are:
+#
+#	start                             halted qubes
+#	pause                             running qubes, but those with devices
+#	shutdown                          running qubes, but those with devices
+#	unpause                           paused qubes
+#	settings                          all qubes
+#
+# Shutting down asks for confirmation first, as the programs of the qube are
+# closed without saving, and it fails if other running qubes use the qube, as
+# their netvm for one.  Nothing else that may lose data is offered, such as
+# killing or removing qubes, or detaching devices: use the Qubes domains
+# widget or the qvm-* tools for it.  Attaching does not take a device from
+# the qube that has it, it fails.  And qubes that provide devices, such as
+# sys-usb, cannot be paused or shut down here: if they provide the keyboard,
+# there would be no way to unpause or start them again.
+
+import os
+import subprocess
+import sys
+
+DEVICE_CLASSES = ("usb", "block", "mic")
+
+FOCUSED, REGULAR, TEMPLATE, SERVICE, DEVICES = range(5)
+
+
+def fail(message):
+    try:
+        subprocess.run(["notify-send", "dwm-qubes", message], check=True,
+                       stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        print(f"dwm-qubes: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def printable(text):
+    """Keep what a device says about itself on one line of a menu."""
+    return "".join(c if c.isprintable() else " " for c in str(text)).strip()
+
+
+def dmenu(lines, args):
+    result = subprocess.run(["dmenu", *args], input="".join(l + "\n" for l in lines),
+                            stdout=subprocess.PIPE, text=True, check=False)
+    if result.returncode:
+        sys.exit(result.returncode)
+    return result.stdout.rstrip("\n")
+
+
+def run(command, message):
+    if subprocess.run(command, check=False).returncode:
+        fail(message)
+
+
+def main():
+    args = sys.argv[1:]
+    os.environ.pop("DWM_TAGS", None)
+    focused = os.environ.pop("DWM_QUBE", "")
+    if focused == "dom0":
+        focused = ""
+
+    try:
+        import qubesadmin
+
+        domains = list(qubesadmin.Qubes().domains)
+        states = {vm.name: vm.get_power_state() for vm in domains}
+        qubes = [vm.name for vm in domains if vm.klass != "AdminVM"]
+        kinds = {}
+        for vm in domains:
+            if vm.klass == "TemplateVM":
+                kinds[vm.name] = TEMPLATE
+            elif vm.features.get("servicevm", ""):
+                kinds[vm.name] = SERVICE
+            else:
+                kinds[vm.name] = REGULAR
+    except Exception:  # pylint: disable=broad-except
+        fail("cannot list qubes")
+
+    # devices of the running qubes, dom0 included: (class, port, description)
+    devices = []
+    users = {}
+    backends = set()
+    for vm in domains:
+        if states[vm.name] != "Running":
+            continue
+        for devclass in DEVICE_CLASSES:
+            try:
+                for device in vm.devices[devclass].get_exposed_devices():
+                    port = f"{vm.name}:{device.port_id}"
+                    devices.append((devclass, port, printable(device.description)))
+                    backends.add(vm.name)
+                for assignment in vm.devices[devclass].get_attached_devices():
+                    port = f"{assignment.backend_name}:{assignment.port_id}"
+                    users[(devclass, port)] = vm.name
+            except Exception:  # pylint: disable=broad-except
+                # it may provide devices: do not let it be paused or shut down
+                backends.add(vm.name)
+
+    def actions(qube):
+        if states[qube] == "Halted":
+            yield "start"
+        if states[qube] == "Running" and qube not in backends:
+            yield "pause"
+            yield "shutdown"
+        if states[qube] == "Paused":
+            yield "unpause"
+        yield "settings"
+
+    # text: (sort key, action or nothing to choose one, qube, device class, port)
+    entries = {}
+
+    def add(key, text, *entry):
+        entries.setdefault(text, (key, *entry))
+
+    for qube in qubes:
+        if qube == focused:
+            for action in actions(qube):
+                add(FOCUSED, f"{qube}: {action}", action, qube)
+        else:
+            add(kinds[qube], f"{qube}...", "", qube)
+
+    for devclass, port, description in devices:
+        backend = port.split(":", 1)[0]
+        device = f"{devclass} {port} {description}"
+        if (devclass, port) in users:
+            device += f" (attached to {users[devclass, port]})"
+        if focused and backend != focused and users.get((devclass, port)) != focused:
+            add(FOCUSED, f"{device}: attach to {focused}", "attach", focused, devclass, port)
+        add(DEVICES, f"{device}: attach to...", "attach", "", devclass, port)
+
+    choice = dmenu(sorted(entries, key=lambda text: (entries[text][0], text)),
+                   ["-i", "-l", "20", *args])
+    if choice not in entries:
+        sys.exit(1)
+    _, action, qube, *device = entries[choice]
+
+    if not action:
+        choices = list(actions(qube))
+        action = dmenu(choices, ["-i", "-p", f"{qube}:", *args])
+        if action not in choices:
+            sys.exit(1)
+
+    if action == "start":
+        run(["qvm-start", "--", qube], f"cannot start {qube}")
+    elif action == "pause":
+        run(["qvm-pause", "--", qube], f"cannot pause {qube}")
+    elif action == "shutdown":
+        if dmenu(["no", "yes"], ["-i", "-p", f"shut down {qube}?", *args]) != "yes":
+            sys.exit(1)
+        run(["qvm-shutdown", "--", qube], f"cannot shut down {qube}")
+    elif action == "unpause":
+        run(["qvm-unpause", "--", qube], f"cannot unpause {qube}")
+    elif action == "settings":
+        os.execvp("qubes-vm-settings", ["qubes-vm-settings", "--", qube])
+    elif action == "attach":
+        devclass, port = device
+        if not qube:
+            # running qubes but the one the device is from, focused one
+            # first, then by kind
+            backend = port.split(":", 1)[0]
+            targets = sorted((q for q in qubes
+                              if states[q] == "Running" and q != backend),
+                             key=lambda q: (FOCUSED if q == focused else kinds[q], q))
+            qube = dmenu(targets, ["-i", "-p", f"attach {port} to:", *args])
+            if qube not in targets:
+                sys.exit(1)
+        run(["qvm-device", devclass, "attach", "--", qube, port],
+            f"cannot attach {port} to {qube}")
+
+
+if __name__ == "__main__":
+    main()

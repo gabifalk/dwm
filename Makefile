@@ -5,7 +5,7 @@ include config.mk
 
 SRC = drw.c dwm.c util.c
 OBJ = ${SRC:.c=.o}
-SCRIPTS = dwm-menu dwm-tag-qube dwm-term
+SCRIPTS = dwm-menu dwm-qubes dwm-tag-qube dwm-term
 
 all: dwm
 

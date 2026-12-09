@@ -53,6 +53,9 @@ dwm-term, the termcmd, opens a terminal in the qube of the focused window,
 or in a qube chosen per tag, and dwm-menu, the dmenucmd, offers the
 applications of the qubes as the Qubes menu does, those of the same qube
 first.  Both follow the qubes of the tags set in dwm-tag-qube.
+dwm-qubes, bound to Mod1-o, offers to start, pause, shut down or set up
+qubes and to attach devices to them.  It asks before shutting a qube down,
+and offers nothing else that may lose data.
 
 To change a script, copy it to ~/bin and edit it there: dwm runs commands
 from PATH, where ~/bin comes before the system directories in dom0.
