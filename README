@@ -41,6 +41,10 @@ like this in your .xinitrc:
     done &
     exec dwm
 
+Display managers offer dwm as a session from dwm.desktop, which is
+installed into share/xsessions.  Most of them look for it only in
+/usr/share/xsessions, so install dwm with PREFIX=/usr for them.
+
 
 Configuration
 -------------

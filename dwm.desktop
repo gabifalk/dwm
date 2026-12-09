@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=dwm
+Comment=Dynamic window manager
+Exec=dwm
+TryExec=dwm
