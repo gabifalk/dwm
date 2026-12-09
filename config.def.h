@@ -80,6 +80,9 @@ static const char *dmenucmd[] = { "dwm-menu", "-m", dmenumon, "-fn", dmenufont, 
 /* copy dwm-tag-qube to ~/bin to set the qubes of the tags */
 static const char *termcmd[]  = { "dwm-term", NULL };
 static const char *qubescmd[] = { "dwm-qubes", NULL };
+/* run once dwm is set up: the XDG autostart programs, which in Qubes OS start
+ * the GUI daemons of the qubes and the Qubes widgets; { NULL } for none */
+static const char *autostartcmd[] = { "dex-autostart", "--autostart", "--environment", "dwm", NULL };
 
 static const Key keys[] = {
 	/* modifier                     key        function        argument */

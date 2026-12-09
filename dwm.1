@@ -36,6 +36,11 @@ windows are white. The border of the focused window is solid, the border of
 unfocused windows is striped.
 .P
 dwm draws a small border around windows to indicate the focus state.
+.P
+Once it is set up, dwm starts the XDG autostart programs with
+.BR dex\-autostart (1).
+In Qubes OS dom0, they include the GUI daemons that show the windows of the
+qubes, and the Qubes widgets of the system tray.
 .SH OPTIONS
 .TP
 .B \-v
@@ -177,6 +182,7 @@ the selected tags of the focused screen, as numbers from 1 separated by spaces.
 the name of the Qubes VM of the focused window, or dom0 for a dom0 window;
 unset if no window is focused.
 .SH SEE ALSO
+.BR dex\-autostart (1),
 .BR dmenu (1)
 .SH ISSUES
 Java applications which use the XToolkit/XAWT backend may draw grey windows

@@ -2497,6 +2497,8 @@ main(int argc, char *argv[])
 		die("pledge");
 #endif /* __OpenBSD__ */
 	scan();
+	if (autostartcmd[0])
+		spawn(&(Arg){ .v = autostartcmd });
 	run();
 	cleanup();
 	XCloseDisplay(dpy);
