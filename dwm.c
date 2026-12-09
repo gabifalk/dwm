@@ -137,6 +137,7 @@ struct Monitor {
 };
 
 typedef struct {
+	const char *qube;
 	const char *class;
 	const char *instance;
 	const char *title;
@@ -303,7 +304,8 @@ applyrules(Client *c)
 
 	for (i = 0; i < LENGTH(rules); i++) {
 		r = &rules[i];
-		if ((!r->title || strstr(c->name, r->title))
+		if ((!r->qube || !strcmp(r->qube, c->qube[0] ? c->qube : "dom0"))
+		&& (!r->title || strstr(c->name, r->title))
 		&& (!r->class || strstr(class, r->class))
 		&& (!r->instance || strstr(instance, r->instance)))
 		{
