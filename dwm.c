@@ -1855,6 +1855,8 @@ spawn(const Arg *arg)
 {
 	struct sigaction sa;
 	pid_t pid;
+	char seltags[LENGTH(tags) * 3];
+	unsigned int i, n = 0;
 
 	if (arg->v == dmenucmd)
 		snprintf(dmenumon, sizeof(dmenumon), "%d", selmon->num);
@@ -1872,6 +1874,17 @@ spawn(const Arg *arg)
 		sa.sa_flags = 0;
 		sa.sa_handler = SIG_DFL;
 		sigaction(SIGCHLD, &sa, NULL);
+
+		/* tell the command what the user is looking at */
+		seltags[0] = '\0';
+		for (i = 0; i < LENGTH(tags); i++)
+			if (selmon->tagset[selmon->seltags] & 1 << i)
+				n += snprintf(seltags + n, sizeof seltags - n, n ? " %u" : "%u", i + 1);
+		setenv("DWM_TAGS", seltags, 1);
+		if (selmon->sel)
+			setenv("DWM_QUBE", selmon->sel->qube[0] ? selmon->sel->qube : "dom0", 1);
+		else
+			unsetenv("DWM_QUBE");
 
 		execvp(((char **)arg->v)[0], (char **)arg->v);
 		die("dwm: execvp '%s' failed:", ((char **)arg->v)[0]);
