@@ -1,5 +1,7 @@
 /* See LICENSE file for copyright and license details. */
 
+#include <X11/XF86keysym.h>
+
 /* appearance */
 static const unsigned int borderpx  = 3;        /* border pixel of windows */
 static const unsigned int snap      = 32;       /* snap pixel */
@@ -82,6 +84,11 @@ static const char *termcmd[]  = { "dwm-term", NULL };
 static const char *qubescmd[] = { "dwm-qubes", NULL };
 /* from consolelocker */
 static const char *lockcmd[]  = { "consolelock", NULL };
+static const char *volupcmd[]   = { "pactl", "set-sink-volume", "@DEFAULT_SINK@", "+5%", NULL };
+static const char *voldowncmd[] = { "pactl", "set-sink-volume", "@DEFAULT_SINK@", "-5%", NULL };
+static const char *mutecmd[]    = { "pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle", NULL };
+static const char *lightupcmd[]   = { "xbacklight", "-inc", "5", NULL };
+static const char *lightdowncmd[] = { "xbacklight", "-dec", "5", NULL };
 /* run once dwm is set up: the XDG autostart programs, which in Qubes OS start
  * the GUI daemons of the qubes and the Qubes widgets; { NULL } for none */
 static const char *autostartcmd[] = { "dex-autostart", "--autostart", "--environment", "dwm", NULL };
@@ -122,6 +129,11 @@ static const Key keys[] = {
 	TAGKEYS(                        XK_0,                      9)
 	{ MODKEY|ShiftMask,             XK_q,      quit,           {0} },
 	{ MODKEY|ControlMask|ShiftMask, XK_l,      spawn,          {.v = lockcmd } },
+	{ 0,             XF86XK_AudioRaiseVolume,  spawn,          {.v = volupcmd } },
+	{ 0,             XF86XK_AudioLowerVolume,  spawn,          {.v = voldowncmd } },
+	{ 0,             XF86XK_AudioMute,         spawn,          {.v = mutecmd } },
+	{ 0,             XF86XK_MonBrightnessUp,   spawn,          {.v = lightupcmd } },
+	{ 0,             XF86XK_MonBrightnessDown, spawn,          {.v = lightdowncmd } },
 };
 
 /* button definitions */
