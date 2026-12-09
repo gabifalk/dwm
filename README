@@ -19,6 +19,16 @@ necessary as root):
     make clean install
 
 
+Qubes OS dom0 package
+---------------------
+.qubesbuilder and rpm_spec/dwm.spec.in build an RPM for dom0 with
+qubes-builderv2, as other Qubes components are.  The package installs
+dwm into /usr, so that the display manager offers it as a session.  It
+needs dmenu and dex-autostart from Fedora, which dom0 can install with:
+
+    sudo qubes-dom0-update dmenu dex-autostart
+
+
 Running dwm
 -----------
 Add the following line to your .xinitrc to start dwm using startx:

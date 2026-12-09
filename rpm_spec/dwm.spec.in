@@ -1,0 +1,67 @@
+Name:		dwm
+Version:	@VERSION@
+Release:	@REL@%{?dist}
+Summary:	Dynamic window manager for X, for Qubes OS dom0
+License:	MIT
+URL:		https://dwm.suckless.org
+Source0:	%{name}-%{version}.tar.gz
+
+BuildRequires:	gcc
+BuildRequires:	make
+BuildRequires:	pkgconfig(fontconfig)
+BuildRequires:	pkgconfig(freetype2)
+BuildRequires:	pkgconfig(x11)
+BuildRequires:	pkgconfig(xft)
+BuildRequires:	pkgconfig(xinerama)
+
+# autostartcmd
+Requires:	dex-autostart
+# dwm-menu, dwm-qubes
+Requires:	dmenu
+# dwm-qubes
+Requires:	/usr/bin/notify-send
+# dwm-menu, dwm-qubes, dwm-term
+Requires:	qubes-core-admin-client
+# dwm-menu, dwm-qubes
+Requires:	python3-qubesadmin
+# dwm-qubes
+Requires:	qubes-manager
+# dwm-term
+Requires:	xfce4-terminal
+# the keys to lock the screen, and for the volume and the brightness
+Recommends:	consolelocker
+Recommends:	pulseaudio-utils
+Recommends:	xbacklight
+
+%description
+dwm is a dynamic window manager for X, adapted for Qubes OS dom0: it
+shows the qube of each window and colors it by the label of the qube,
+holds the system tray, starts the XDG autostart programs, and comes with
+scripts to run applications in qubes and to handle qubes and devices.
+It can be chosen as a session in the display manager.
+
+%prep
+%setup -q
+
+%build
+# the flags of config.mk, with those of the distribution
+%make_build \
+	CFLAGS="-std=c99 -pedantic -Wall -Wextra -Wno-unused-parameter %{optflags} \$(INCS) \$(CPPFLAGS)" \
+	LDFLAGS="%{build_ldflags} \$(LIBS)"
+
+%install
+%make_install PREFIX=%{_prefix} MANPREFIX=%{_mandir}
+
+%files
+%license LICENSE
+%doc README
+%{_bindir}/dwm
+%{_bindir}/dwm-menu
+%{_bindir}/dwm-qubes
+%{_bindir}/dwm-tag-qube
+%{_bindir}/dwm-term
+%{_mandir}/man1/dwm.1*
+%{_datadir}/xsessions/dwm.desktop
+
+%changelog
+@CHANGELOG@
