@@ -1,0 +1,157 @@
+#!/usr/bin/python3
+# dwm-menu: an application menu, the dmenucmd of dwm in Qubes OS.  It passes
+# its arguments on to dmenu.
+#
+# As dwm-term, it follows the qubes of the tags, asking dwm-tag-qube for the
+# qube of the lowest selected tag:
+#
+#  - on a tag of dom0 it is dmenu_run, for dom0 programs;
+#  - on other tags it offers the applications of the qubes, as the Qubes menu
+#    does, in two levels: the first list has those of the qube of the
+#    focused window, or if no window of a qube is focused, of the qube of the
+#    tag, then the other qubes, as QUBE..., regular qubes first, then
+#    templates and service qubes; choosing one lists its applications.
+#
+# The applications are started with qvm-run from the qube and application
+# names of the menu entries, not from their Exec lines.  What is typed and
+# matches no entry is not run.
+
+import glob
+import os
+import subprocess
+import sys
+
+REGULAR, TEMPLATE, SERVICE = 1, 2, 3
+
+
+def qube_kinds():
+    """Map the qubes to their kind, or nothing if qubesd cannot be asked."""
+    try:
+        import qubesadmin
+
+        kinds = {}
+        for vm in qubesadmin.Qubes().domains:
+            if vm.klass == "TemplateVM":
+                kinds[vm.name] = TEMPLATE
+            elif vm.features.get("servicevm", ""):
+                kinds[vm.name] = SERVICE
+            else:
+                kinds[vm.name] = REGULAR
+        return kinds
+    except Exception:  # pylint: disable=broad-except
+        return {}
+
+
+def desktop_entry(path):
+    """Return the keys of the [Desktop Entry] group of a .desktop file."""
+    keys = {}
+    group = None
+    with open(path, encoding="utf-8", errors="replace") as file:
+        for line in file:
+            line = line.strip()
+            if line.startswith("["):
+                group = line
+            elif group == "[Desktop Entry]" and "=" in line:
+                key, value = line.split("=", 1)
+                keys.setdefault(key.strip(), value.strip())
+    return keys
+
+
+def menu_entries(menus):
+    """Yield (name, qube, application, disposable) for each menu entry."""
+    for kind, disposable in (("vm", False), ("dispvm", True)):
+        pattern = os.path.join(menus, "*", "apps", f"org.qubes-os.{kind}.*.desktop")
+        for path in sorted(glob.glob(pattern)):
+            try:
+                keys = desktop_entry(path)
+            except OSError:
+                continue
+            name = keys.get("Name", "")
+            qube = keys.get("X-Qubes-VmName", "")
+            app = keys.get("X-Qubes-AppName", "")
+            # entries of old qubes without qubes.StartApp cannot be run so
+            if name and qube and app and " --service " in keys.get("Exec", ""):
+                yield name, qube, app, disposable
+
+
+def qube_for_tag(tag):
+    """Ask dwm-tag-qube for the qube of a tag, or nothing if it has none."""
+    try:
+        result = subprocess.run(["dwm-tag-qube", tag],
+                                stdout=subprocess.PIPE, text=True, check=False)
+    except OSError:
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def dmenu(lines, args):
+    result = subprocess.run(["dmenu", *args], input="".join(l + "\n" for l in lines),
+                            stdout=subprocess.PIPE, text=True, check=False)
+    if result.returncode:
+        sys.exit(result.returncode)
+    return result.stdout.rstrip("\n")
+
+
+def main():
+    args = sys.argv[1:]
+    tag = os.environ.pop("DWM_TAGS", "").split(" ")[0]
+    focused = os.environ.pop("DWM_QUBE", "")
+
+    tagqube = qube_for_tag(tag)
+    if tagqube == "dom0":
+        os.execvp("dmenu_run", ["dmenu_run", *args])
+    if not focused or focused == "dom0":
+        focused = tagqube
+
+    data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    kinds = qube_kinds()
+    # qube: {name: (application, disposable)}
+    apps = {}
+    seen = set()
+    for name, qube, app, disposable in menu_entries(
+            os.path.join(data, "qubes-appmenus")):
+        if name not in seen:
+            seen.add(name)
+            apps.setdefault(qube, {})[name] = (app, disposable)
+
+    # text: (sort key, qube, name of an application or nothing for the qube)
+    entries = {}
+    for name in apps.get(focused, {}):
+        entries.setdefault(name, (0, focused, name))
+    for qube in apps:
+        if qube != focused:
+            entries.setdefault(f"{qube}...", (kinds.get(qube, REGULAR), qube, ""))
+
+    choice = dmenu(sorted(entries, key=lambda text: (entries[text][0], text)), args)
+    if choice not in entries:
+        sys.exit(1)
+    _, qube, name = entries[choice]
+
+    if not name:
+        # the names begin with the qube name mostly: leave it out where the
+        # names stay apart without it
+        names = {}
+        for full in apps[qube]:
+            short = full[len(qube) + 2:] if full.startswith(f"{qube}: ") else full
+            names.setdefault(short, []).append(full)
+        texts = {}
+        for short, fulls in names.items():
+            for full in fulls:
+                texts[short if len(fulls) == 1 else full] = full
+        choice = dmenu(sorted(texts), [*args, "-p", f"{qube}:"])
+        if choice not in texts:
+            sys.exit(1)
+        name = texts[choice]
+
+    app, disposable = apps[qube][name]
+    if disposable:
+        command = ["qvm-run", "-q", "-a", "--service", f"--dispvm={qube}", "--",
+                   f"qubes.StartApp+{app}"]
+    else:
+        command = ["qvm-run", "-q", "-a", "--service", "--", qube,
+                   f"qubes.StartApp+{app}"]
+    os.execvp(command[0], command)
+
+
+if __name__ == "__main__":
+    main()
